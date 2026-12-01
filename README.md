@@ -135,13 +135,26 @@ Obsidian ──WebDAV──▶ FODI Worker（Cloudflare）──Microsoft Graph�
 
 ### 第 1 步：部署 FODI
 
+**FODI 的代码在另一个仓库**，不在本项目里：
+
+    https://github.com/vcheckzen/FODI
+
+本项目（WebDAVrSync）只是客户端插件；FODI 是服务端，两者分开部署。
+
 三种方式任选：
 
 | 方式 | 做法 | 适合 |
 |---|---|---|
-| 一键部署 | 打开 FODI 仓库，点 **Deploy to Cloudflare** 按钮 | 最快，但会用仓库默认配置直接部署 |
-| 在线导入 | 先把 FODI 导入你自己的 GitHub 仓库，改好 `wrangler.jsonc`，再从 Cloudflare 控制台「Import a repository」 | 推荐，配置可控 |
-| 命令行 | 克隆仓库 → 改 `wrangler.jsonc` → `npm i wrangler` → `npm run deploy` | 本地有 Node 环境 |
+| 一键部署 | 打开 <https://deploy.workers.cloudflare.com/?url=https://github.com/vcheckzen/FODI> ，按提示连接 GitHub 并部署 | 最快，但会用仓库默认配置直接部署 |
+| 在线导入 | 打开 <https://github.com/new/import> ，源地址填 `https://github.com/vcheckzen/FODI` ，导入后改好 `wrangler.jsonc`，再到 Cloudflare 控制台「Import a repository」 | 推荐，配置可控 |
+| 命令行 | `git clone https://github.com/vcheckzen/FODI.git` → 改 `wrangler.jsonc` → `npm i wrangler` → `npm run deploy` | 本地有 Node 环境 |
+
+导入后你自己的仓库大概长这样，需要改的只有 `wrangler.jsonc` 一个文件：
+
+    <你的用户名>/FODI
+    ├── wrangler.jsonc          ← 改这里（name / kv id / PROTECTED）
+    ├── back-end-cf/            ← Worker 代码，不用动
+    └── front-end/              ← 网页索引页，不用动
 
 部署完成后你会得到一个域名，形如 `https://fodi.<你的子域>.workers.dev`。
 
