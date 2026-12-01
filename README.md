@@ -77,9 +77,9 @@ Licensed under the [MIT License](LICENSE).
 ---
 
 
-## 本插件 的改动
+## 本插件的改动
 
-本插件 针对「网关式 WebDAV（如 FODI 代理 OneDrive）」做了若干修复，版本 **1.4.2**：
+本插件 针对「网关式 WebDAV（如 FODI 代理 OneDrive）」做了若干修复，当前版本 **1.5.2**：
 
 - 内容哈希（SHA-256）判断变化，不再依赖会抖动的 etag/mtime
 - FODI 兼容下载模式（HMAC token），规避 302 直链与 Authorization 冲突
@@ -119,6 +119,131 @@ Licensed under the [MIT License](LICENSE).
 - 配置导出 / 导入：可导出含密码或不含密码的 JSON，在另一台机器快速恢复设置。
 - 加密插件配置与密钥备份：包含所有插件 `data.json`、其他配置文件、Copilot Keychain API Key，以及其他插件明文 token/key。
 - 详细图文步骤见 [使用手册.md](使用手册.md)。
+
+## 用 FODI 把 OneDrive 变成 WebDAV（可选后端）
+
+本插件可以直接连任何标准 WebDAV 服务；如果你想用 **OneDrive 当网盘**、又不想给每个客户端单独授权，
+可以用 [FODI](https://github.com/vcheckzen/FODI) 在 Cloudflare Workers 上架一个 WebDAV 网关：
+
+```
+Obsidian ──WebDAV──▶ FODI Worker（Cloudflare）──Microsoft Graph──▶ OneDrive
+```
+
+附带好处：同一个 Worker 可以同时给 Zotero、Infuse、Alist 等客户端用，只维护一套服务端。
+
+> 前提：Cloudflare 账号（免费套餐够用）+ **个人版** OneDrive。工作/学校账号不支持 FODI 的公共应用。
+
+### 第 1 步：部署 FODI
+
+三种方式任选：
+
+| 方式 | 做法 | 适合 |
+|---|---|---|
+| 一键部署 | 打开 FODI 仓库，点 **Deploy to Cloudflare** 按钮 | 最快，但会用仓库默认配置直接部署 |
+| 在线导入 | 先把 FODI 导入你自己的 GitHub 仓库，改好 `wrangler.jsonc`，再从 Cloudflare 控制台「Import a repository」 | 推荐，配置可控 |
+| 命令行 | 克隆仓库 → 改 `wrangler.jsonc` → `npm i wrangler` → `npm run deploy` | 本地有 Node 环境 |
+
+部署完成后你会得到一个域名，形如 `https://fodi.<你的子域>.workers.dev`。
+
+### 第 2 步：建 KV 命名空间
+
+Cloudflare 后台 → **Storage & Databases → KV** → 创建命名空间 → 复制 **Namespace ID**，
+填进 `wrangler.jsonc`：
+
+```jsonc
+"kv_namespaces": [
+  { "binding": "FODI_CACHE", "id": "这里填你的 Namespace ID" }
+]
+```
+
+`binding` 必须是 `FODI_CACHE`（代码里按这个名字取），命名空间本身叫什么无所谓。
+
+没有它 Worker 会抛 `KV is not available`，OneDrive 令牌也无处存放。
+
+### 第 3 步：设置 WebDAV 账号密码
+
+Cloudflare → 你的 Worker → **Settings → Variables and Secrets**，添加两个 **Secret**：
+
+| 名称 | 用途 |
+|---|---|
+| `USERNAME` | WebDAV 的 Basic 认证用户名 |
+| `PASSWORD` | WebDAV 密码；同时是 WebDAV token 的 HMAC 密钥 |
+
+这两个不是 Cloudflare 账号，是本插件里要填的「用户名 / 密码」。
+
+### 第 4 步：改 `PROTECTED`（决定谁能读）
+
+在 `wrangler.jsonc` 的 `vars.PROTECTED` 里改，改完重新部署：
+
+```jsonc
+"PROTECTED": {
+  "EXPOSE_PATH": "/",        // URL 路径的根对应 OneDrive 的哪个目录
+  "REQUIRE_AUTH": true,      // 读也需要认证
+  "AUTH_PATHS": [],          // REQUIRE_AUTH=true 时这些路径反而公开，保持空
+  "PASSWD_FILENAME": ".password",
+  "PROXY_KEYWORD": ""
+}
+```
+
+- `EXPOSE_PATH: "/"` 时，WebDAV 路径 = OneDrive 路径。若填 `/media`，则所有 WebDAV 路径都挂在该目录下。
+- `REQUIRE_AUTH: true` + `AUTH_PATHS: []` 表示**全部路径都要认证**——笔记是私密的，必须这样设。
+- **这几项不要放到 Cloudflare 后台的 Variables 里**：后台只能存字符串，而代码把 `PROTECTED` 当对象读，
+  放进去会让 `REQUIRE_AUTH` 失效、文件变公开。它们只能写在 `wrangler.jsonc`。
+
+### 第 5 步：授权 OneDrive
+
+浏览器打开：
+
+```
+https://<你的域名>/deployfodi
+```
+
+1. 点「点击跳转授权」，用微软账号登录并同意
+2. 浏览器会跳到一个**打不开的地址**（`http://localhost/onedrive-login?code=...`）——这是正常的
+3. 把地址栏**整条 URL 复制**，粘回页面表单，提交
+4. 成功后跳转到 `/fodi`，令牌已存入 KV
+
+令牌每月 1 号由定时任务自动续期（`crons: ["0 0 1 * *"]`）。一旦重新授权过，
+再访问 `/deployfodi` 会直接跳转首页。
+
+### 第 6 步：在本插件里填配置
+
+| 插件设置 | 填什么 |
+|---|---|
+| WebDAV 地址 | `https://<你的域名>` |
+| 用户名 | 第 3 步的 `USERNAME` |
+| 密码 | 第 3 步的 `PASSWORD` |
+| 远程根目录 | 例如 `/obsidian/myvault`（受 `EXPOSE_PATH` 影响） |
+| 下载认证 | **FODI 兼容（fodi-token）** |
+
+最后一项是关键：FODI 的 `GET` 会返回 **302** 到 OneDrive 预签名直链，而客户端跟随重定向时
+往往会把 `Authorization` 一并带过去，微软侧会返回 **401**；去掉认证头又会被 FODI 自己拒绝（403）。
+`fodi-token` 模式改用 HMAC 签名参数（`token` / `te` / `ts`）认证，请求中完全不带认证头，从而绕开这个死结。
+
+### 常见错误对照
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| `KV is not available` | 没建 KV 或 `id` 没填 | 第 2 步 |
+| `401 Unauthorized` + `WWW-Authenticate: Basic` | 账号/密码不对，或插件用了 basic 下载模式 | 核对 Secret；下载认证改 `fodi-token` |
+| 下载 `401`，响应体含 `WindowsLive` / `ssl.live.com` | 认证头被带到了 OneDrive 直链 | 同上，用 `fodi-token` |
+| `403 Access Denied` | 缺少下载权限：`REQUIRE_AUTH` 配置与认证方式不匹配 | 检查第 4 步与密码 |
+| 目录能列、文件打不开 | `EXPOSE_PATH` 与实际存放路径不一致 | 对照第 4 步调整 `remoteRoot` |
+| 同步很慢（几十秒） | 目录列表要走 Microsoft Graph，每个目录一次往返 | 正常现象；目录越深越慢 |
+| 429 / 503 | Graph 或 Worker 限流 | 插件会自动退避重试，可加大重试次数 |
+
+### 已知限制
+
+- 免费版单文件上限 **100 MB**（Business 200 MB / Enterprise 500 MB）
+- 超过 4 MB 的文件走分块上传会话，但仍由 Worker 转发，受上面的大小限制
+- 目录列表带增量缓存，刚上传的文件可能短时间内列不出来；本插件的「内容哈希 + 删除前确认」就是为这种情况准备的
+- 不支持 LOCK / UNLOCK，本插件也不需要
+
+### 不想自建？
+
+如果只是想让 Obsidian 同步到 OneDrive，社区里的 `remotely-save` 等插件可以直接连 OneDrive，
+不需要 Worker。FODI 这条路的价值在于：**一套服务端喂多个客户端**，且不必为每个应用单独授权。
+
 
 ## 安装
 
