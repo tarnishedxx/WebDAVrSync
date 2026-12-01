@@ -1,0 +1,10 @@
+{
+  "id": "webdavrsync",
+  "name": "WebDAVrSync",
+  "version": "1.5.2",
+  "minAppVersion": "1.4.0",
+  "description": "轻量双向 WebDAV 同步：内容哈希增量、FODI 兼容下载、干跑、路径白名单、失败重试、移动端支持",
+  "author": "tarnishedxxx",
+  "authorUrl": "https://github.com/tarnishedxx",
+  "isDesktopOnly": false
+}

@@ -1,0 +1,32 @@
+name: release
+
+# 打 v* 标签时自动发 Release，附带 main.js / manifest.json
+# 这样 iPad 上可以用 BRAT 直接安装，Windows 也能直接下文件
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 打包插件文件
+        run: |
+          mkdir -p dist/webdavrsync
+          cp main.js manifest.json dist/webdavrsync/
+          [ -f styles.css ] && cp styles.css dist/webdavrsync/ || true
+          cd dist && zip -r webdavrsync.zip webdavrsync
+      - name: 发布
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            main.js
+            manifest.json
+            dist/webdavrsync.zip
+          generate_release_notes: true
